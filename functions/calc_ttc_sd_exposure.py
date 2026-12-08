@@ -18,10 +18,9 @@ def _parse_xy(pos):
     except (ValueError, AttributeError):
         return None
 
-
 def _in_ms_lane(lane_id):
-    return lane_id is not None and lane_id.startswith("ws_")
-
+    is_ms_lane = lane_id in ('ms_0', 'ms_1')
+    return is_ms_lane
 
 def calc_ttc_conflict_metrics(ssm_file, total_vehicles=None, ttc_threshold=3.0,
                               measure="TTC", min_time=None, max_time=None):
@@ -75,7 +74,7 @@ def calc_ttc_conflict_metrics(ssm_file, total_vehicles=None, ttc_threshold=3.0,
             if max_time is not None and t > max_time:
                 continue
 
-            if not (_in_ms_lane(e_lane) or _in_ms_lane(f_lane)):
+            if not (_in_ms_lane(e_lane) and _in_ms_lane(f_lane)):
                 continue
 
             if measure == "TTC":

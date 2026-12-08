@@ -71,7 +71,7 @@ def get_mc_indicator(speed_log, tp, ssm_path, runtime,
                      max_time=None, warmup_time=DEFAULT_WARMUP_TIME):
     """Calculates performance indicators after simulation."""
     duration = (max_time if max_time is not None else 1500) - warmup_time
-    total_vehicle_num = int(tp * max(duration, 0) / 3600)
+    total_vehicle_num = round(tp * max(duration, 0) / 3600)
     ttc_metrics_3 = calc_ttc_sd_exposure.calc_ttc_conflict_metrics(
         ssm_path, total_vehicle_num, ttc_threshold=3, min_time=warmup_time, max_time=max_time)
     ttc_metrics_2 = calc_ttc_sd_exposure.calc_ttc_conflict_metrics(
@@ -93,7 +93,6 @@ def get_mc_indicator(speed_log, tp, ssm_path, runtime,
           f'ttc_ratio_1.5: {ttc_ratio_1:.8f}, '
           f'execution_time:{runtime:.2f} s')
     return tp, average_v, ttc_ratio_3, ttc_ratio_2, ttc_ratio_1, runtime
-
 
 def get_mr_ttc_ratios(ssm_path, ramp_entry_ids, max_time=None,
                       warmup_time=DEFAULT_WARMUP_TIME):
@@ -165,9 +164,8 @@ def get_delay_indicator(tripinfo_path, warmup_time=DEFAULT_WARMUP_TIME):
     print(result)
     return result
 
-
 def get_mrm_insertion_counts(fcd_path, warmup_time=DEFAULT_WARMUP_TIME, st=1500):
-    """Count ramp entries into ws_1 and entries forming an M-R-M sequence."""
+    """Count ramp entries into ms_1 and entries forming an M-R-M sequence."""
     ramp_vehicles_entered_ws_1 = set()
     ramp_entry_count = 0
     mrm_insertion_count = 0
@@ -192,7 +190,7 @@ def get_mrm_insertion_counts(fcd_path, warmup_time=DEFAULT_WARMUP_TIME, st=1500)
             vehicle_id
             for vehicle_id, (lane_id, _) in vehicles.items()
             if (vehicle_id.startswith("r")
-                and lane_id == "ws_1"
+                and lane_id == "ms_1"
                 and vehicle_id not in ramp_vehicles_entered_ws_1)
         ]
         ramp_vehicles_entered_ws_1.update(new_ramp_entries)
@@ -202,7 +200,7 @@ def get_mrm_insertion_counts(fcd_path, warmup_time=DEFAULT_WARMUP_TIME, st=1500)
             ws_1_vehicles = sorted(
                 (state[1], vehicle_id)
                 for vehicle_id, state in vehicles.items()
-                if state[0] == "ws_1"
+                if state[0] == "ms_1"
             )
             ws_1_indices = {
                 vehicle_id: index

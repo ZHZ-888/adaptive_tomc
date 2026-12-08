@@ -9,12 +9,15 @@ class DetectorPassRecorder:
     def __init__(self, traci, data_recorder):
         self.traci = traci
         self.data_recorder = data_recorder
-        self.detector_ids = ['pfz_entry', 'mcz_entry']
+        self.detector_ids = ['pfz_entry', 'mcz_entry', 'ramp_entry']
 
         # Vehicle passing time at the detector.
         # Format: {veh_id: pass_time}
         # The insertion order represents the passing order.
-        self.dic_pass_time = {'pfz_entry': {}, 'mcz_entry': {}}
+        self.dic_pass_time = {detector_id: {} for detector_id
+                              in self.detector_ids}
+        # share the existing records with other controllers
+        self.data_recorder.dic_detector_pass_time = self.dic_pass_time
         self.ms_exit_speed = None
 
         # Newly detected vehicles in the current simulation step.
@@ -31,7 +34,7 @@ class DetectorPassRecorder:
         This function should be called at every simulation step.
         If a new vehicle passes the detector, record its passing time and store its ID.
 
-        detector_id: 'mcz_entry'; 'pfz_entry'
+        Ramp entries are recorded without generating mainline leader events.
         """
 
         c_ts = round(step / 10 + 0.1, 1)
@@ -57,6 +60,8 @@ class DetectorPassRecorder:
                 # Record the first detector passing time only.
                 if veh_id not in self.dic_pass_time[detector_id]:
                     self.dic_pass_time[detector_id][veh_id] = c_ts
+                    if detector_id == 'ramp_entry':
+                        continue
                     self.new_pass_vid[detector_id] = veh_id
                     break
 

@@ -135,7 +135,7 @@ def mpgc_main(av_p, r_fr, m_fr, seed, loss_rate=0,
             for arrival_time, vehicle_type in r_dpt_type.items()
             if vehicle_type == "AV")
         last_rav_step = int(round((last_rav_time - 0.1) * 10))
-        last_rav_id = f"rav{last_rav_step}"
+        last_rav_id = f"r_av{last_rav_step}"
         # Allow the final ramp AV to pass without stopping.
         merging_controller.av_rm.ls_skip_stop.append(last_rav_id)
 
@@ -196,9 +196,9 @@ def loop(traci, st, data_recorder,
         # veh_gen.veh_gen_hetero(step, m1_dpt_type, 'm', 'route_m', 27.5, '1')  # 30m/s => 110km/h # veh_gen_homo
         # veh_gen.veh_gen_hetero(step, r_dpt_type, 'r', 'route_r', 10, '0')
         # veh generation with homo
-        veh_gen.veh_gen_homo(step, m0_dpt_type, 'm', 'route_m', 27.5, '0')  # 25m/s => 90km/h; ori 29.5
-        veh_gen.veh_gen_homo(step, m1_dpt_type, 'm', 'route_m', 27.5, '1')
-        veh_gen.veh_gen_homo(step, r_dpt_type, 'r', 'route_r', 10, '0')
+        veh_gen.veh_gen_homo(step, m0_dpt_type, 'm', 'route_m', 27.5, '0', hv_type='hv_mean')  # 25m/s => 90km/h; ori 29.5
+        veh_gen.veh_gen_homo(step, m1_dpt_type, 'm', 'route_m', 27.5, '1', hv_type='hv_mean')
+        veh_gen.veh_gen_homo(step, r_dpt_type, 'r', 'route_r', 10, '0', hv_type='hv_mean')
 
         # traffic_calibrator.update()
         with measure_cycle(
@@ -377,12 +377,12 @@ if __name__ == '__main__':
     (dic_follower_state, his_dic_platoon_size, dic_id_features,
      tp, speed_log, queue_log, output_file_path,
      se_result, ce_result, ts_first_jam, ts_first_back_to_regular) = mpgc_main(
-        av_p = 0.3, # 0.1
+        av_p = 0.2, # 0.1
         r_fr = 800, # 1300
         m_fr = 1500, # 1500
         seed = 21, # 2
         loss_rate = 0, # 0.15
-        sumo_mode = "libsumo_gui", # libsumo_gui/traci_gui/no_gui
+        sumo_mode = "no_gui", # libsumo_gui/traci_gui/no_gui
         plot = False,
         display = False,
         lc = False, # if allow HV lane-changing; True

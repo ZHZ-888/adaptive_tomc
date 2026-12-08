@@ -55,6 +55,9 @@ class DPJam:
         self.cooldown_dur = 15 # 30
         self.buffer = 1.0 # platoon-to-platoon time buffer, 1.5 s
         self.stop_pos = 120
+        # With 118 m from the entrance loop to the stop line, 5 m vehicles, and 3 m gaps,
+        # floor((118 + 3) / (5 + 3)) gives 15 vehicles, including the stopped lead AV.
+        self.open_ramp_batch_limit = 15
         self.speed_level3 = 25
         self.dur_r2h = 11.5 # 9.3; 11.5; duration time from Ramp release to Head (r2h) arrival at MS
 
@@ -202,17 +205,14 @@ class DPJam:
             ls_r_av_pre_stop: list of rav before the stop point
         :return:
         '''
-        if next_leader is None and not self.first_stop_recorded:
-            leaders = self._get_r_av_pre_stop()
-            next_leader = leaders[0] if leaders else None
-
         if next_leader is None:
-            leaders = self._get_r_av_pre_stop()
-            eligible_leaders = [
-                vid for vid in leaders
-                if vid not in self.released_avs
-                   and vid not in self.first_stop_recorded]
-            next_leader = eligible_leaders[0] if eligible_leaders else None
+            leaders = self.dic_vid_groups.get('ls_r_av_up_asc', [])
+            for vid in leaders:
+                if vid in self.released_avs or vid in self.first_stop_recorded or vid in self.ls_skip_stop:
+                    continue
+                if self.data_recorder.dic_pos[vid] < self.stop_pos:
+                    next_leader = vid
+                    break
 
         if (self.r_leader_stop is None
                 and next_leader is not None
@@ -502,19 +502,33 @@ class DPJam:
             headway_differences[leader] = [thw, c_ts]
         # 2. no leader on the MCZ-outer, but there are followers
         elif len(ls_m_leader_up_asc) == 0:
-            last_m_leader = next(reversed(self.dic_mplatoon_et))
-            last_tail_ts = self.dic_mplatoon_et[last_m_leader][2]
-            first_pfz_head_ts = self.merge_regular.first_pfz_leader_arrival_ts
-            ts_ramp_release = max(c_ts, last_tail_ts + self.buffer - self.dur_r2h)
-            if first_pfz_head_ts is None:
-                gap_end = c_ts + self.length_mcz / self.speed_level3
-                thw = gap_end - (ts_ramp_release + self.dur_r2h)
-                leader = None
-            else: # consider in front buffer and rear buffer
-                thw = first_pfz_head_ts - (ts_ramp_release + self.dur_r2h) - self.buffer
-                leader = pfz_leaders[0]
-            if thw > 0:
-                headway_differences[leader] = [thw, ts_ramp_release]
+            # 2.1 Initial vehicles exist before any leader has been recorded.
+            if not self.dic_mplatoon_et:
+                first_mcz_vid = ls_m_veh_up_asc[0]
+                first_MCZentry_ts = (
+                    self.data_recorder.
+                    dic_detector_pass_time["mcz_entry"].get(first_mcz_vid))
+                estimated_travel_dur = (
+                        self.length_mcz / self.speed_level3)
+                first_arrival_ts = first_MCZentry_ts + estimated_travel_dur
+                thw = first_arrival_ts - (c_ts + self.dur_r2h + self.buffer)
+                if thw > 0:
+                    headway_differences[None] = [thw, c_ts]
+            # 2.2 A recorded leader has left, but its followers remain.
+            else:
+                last_m_leader = next(reversed(self.dic_mplatoon_et))
+                last_tail_ts = self.dic_mplatoon_et[last_m_leader][2]
+                first_pfz_head_ts = self.merge_regular.first_pfz_leader_arrival_ts
+                ts_ramp_release = max(c_ts, last_tail_ts + self.buffer - self.dur_r2h)
+                if first_pfz_head_ts is None:
+                    gap_end = c_ts + self.length_mcz / self.speed_level3
+                    thw = gap_end - (ts_ramp_release + self.dur_r2h)
+                    leader = None
+                else: # consider in front buffer and rear buffer
+                    thw = first_pfz_head_ts - (ts_ramp_release + self.dur_r2h) - self.buffer
+                    leader = pfz_leaders[0]
+                if thw > 0:
+                    headway_differences[leader] = [thw, ts_ramp_release]
         # 3. both leaders and followers exists
         else:
             first_m_leader = ls_m_leader_up_asc[0]
@@ -864,7 +878,7 @@ class DPJam:
 
         batch_avs = {
             vid for vid in queue[start:end]
-            if vid.startswith('rav')}
+            if vid.startswith('r_av')}
 
         self.traci.vehicle.resume(first_r_leader)
 
@@ -1044,6 +1058,19 @@ class DPJam:
                     desired_duration, dis, v0,))
             action_params.append(c_ts)
 
+            action_is_feasible = (
+                    len(action_params) >= 6
+                    and action_params[0] is not None)
+
+            if not action_is_feasible:
+                continue
+
+            self.merge_regular.update_action_aware_arrival(
+                leader=leader,
+                c_ts=c_ts,
+                yield_dur=delta_t,
+                desired_head_dur=desired_duration,)
+
             dic_action_params[leader] = action_params
             self.m_leader_action_dic[leader] = action_params
 
@@ -1087,6 +1114,26 @@ class DPJam:
             dp_queue = []
         return dp_queue
 
+    @staticmethod
+    def _is_open_ramp_batch(r_leader_stop, ls_r_av_up_asc):
+        """Return True when the current leader is visible with no AV behind it."""
+        if not ls_r_av_up_asc:
+            return False
+        if ls_r_av_up_asc[-1] == r_leader_stop:
+            return True
+        return False
+
+    def _get_open_ramp_batch_count(self, leader):
+        """Estimate batch size from the leader's entry onward, including the leader."""
+        records = getattr(self.data_recorder, 'dic_detector_pass_time', {})
+        ramp_entries = records.get('ramp_entry', {})
+        if leader not in ramp_entries:
+            return None
+
+        leader_index = list(ramp_entries).index(leader)
+        batch_count = len(ramp_entries) - leader_index
+        return batch_count
+
     def _jam_control_clean(self, step, dic_platoon_info,
                            dic_vid_groups, ls_r_dep_times,
                            mpc_interval):
@@ -1114,10 +1161,29 @@ class DPJam:
         ls_m_leader_up_asc = dic_vid_groups['ls_m_leader_up_asc']
         ls_m_veh_up_asc = dic_vid_groups['ls_m_veh_up_asc']
         ls_r_veh_up_asc = dic_vid_groups.get('ls_r_veh_up_asc', [])
+        ls_r_av_up_asc = dic_vid_groups.get("ls_r_av_up_asc", [])
         ls_r_proper = dic_vid_groups.get('ls_r_veh_up', [])
 
         # 2. Update the current ramp stop/resume state.
         self._check_resume_state4(ls_vehid)
+
+        # Handle an open batch before creating a new DP plan or yielding action.
+        leader = self.r_leader_stop
+        open_batch = self._is_open_ramp_batch(leader, ls_r_av_up_asc)
+        if open_batch:
+            self._apply_m_leader_control(step, self.dic_m_leader_action_params, ls_m_leader_up_asc)
+            self._monitor_ramp_leader_stop(leader)
+            batch_count = self._get_open_ramp_batch_count(leader)
+            if batch_count and batch_count > 14:
+                pass
+            if (self.stop_state and batch_count is not None
+                    and batch_count >= self.open_ramp_batch_limit):
+                released = self._restart_ramp_fleet(step, leader, timing=True)
+                prc.print_message('Open ramp batch:', c_ts, leader, batch_count, open_batch, released)
+                if released:
+                    self.dp_scheduler.reset()
+            queue_log = self.data_recorder.get_queue_length(step, ls_r_proper, ls_r_dep_times)
+            return queue_log
 
         # 3. Build DP inputs.
         m_gaps = self._get_mainline_gaps(step, ls_m_leader_up_asc, ls_m_veh_up_asc)

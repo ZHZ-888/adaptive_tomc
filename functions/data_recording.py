@@ -103,7 +103,8 @@ class DataRecording:
             if vid not in ls_pf_leader_asc]
         # m leader Before merging
         ls_ms_leader_up_asc = [vid for vid in ls_ms_veh_up_asc if vid in set_m_leader_his]
-        ls_m_veh_net = [vid for vid in ls_vehid if 'm' in vid]
+        # ls_m_veh_net = [vid for vid in ls_vehid if 'm' in vid]
+        ls_m_veh_net = [vid for vid in ls_vehid if vid.startswith('m')]
         ls_m_veh_net_asc = self._sort_by_departure_ts(ls_m_veh_net)
 
         # r, ramp

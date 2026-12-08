@@ -921,12 +921,13 @@ class VehGen:
         c_ts = round(step/10 + 0.1, 1) # this is a big bug!!! costs me more than 1.5 h to find this
         if c_ts in dp_times_dict:
             vehicle_type = 'av' if dp_times_dict[c_ts] == 'AV' else 'hv'
-            mode = 'av' if dp_times_dict[c_ts] == 'AV' else hv_type
+            # SUMO vehicle type ID (determines car-following model)
+            type_id = 'av' if dp_times_dict[c_ts] == 'AV' else hv_type
             if dp_lane == '1':
-                id = f"{id_prefix}b{vehicle_type}{step}" # use b indicate lane_1
+                id = f"{id_prefix}b_{vehicle_type}{step}" # use b indicate lane_1
             else:
-                id = f"{id_prefix}{vehicle_type}{step}"
-            self.add_vehicle(id, veh_route, dp_v, mode, dp_lane)
+                id = f"{id_prefix}_{vehicle_type}{step}"
+            self.add_vehicle(id, veh_route, dp_v, type_id, dp_lane)
 
     def veh_gen_hetero(self, step, dp_times_dict, id_prefix, \
                        veh_route, dp_v, dp_lane='0'):

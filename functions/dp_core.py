@@ -293,7 +293,7 @@ def _solve_full_plan(queue_input, gaps_input, dic_leader_size,
                 }
     """
     queue = list(queue_input)
-    av_positions = [i for i, veh in enumerate(queue) if veh.startswith("rav")]
+    av_positions = [i for i, veh in enumerate(queue) if veh.startswith("r_av")]
 
     gap_info = list(gaps_input.values())
     gap_ids = list(gaps_input.keys())
@@ -333,7 +333,7 @@ def solve_ramp_schedule(current_time, queue_input, gaps_input,
                                             current_time, allow_mainline_yield)
     print(f"Best plan cost: {best_cost:.3f} veh·s")
     print_best_plan(best_plan, queue, gaps_input)
-    av_ids = [veh for veh in queue if veh.startswith("rav")]
+    av_ids = [veh for veh in queue if veh.startswith("r_av")]
     gap_ids = list(gaps_input)
     for g, (decision, info) in enumerate(best_plan):
         if decision != "hold":
@@ -359,7 +359,7 @@ def print_best_plan(best_plan, queue_input, gaps_input):
         merge times, and the next leader (END when all vehicles are released).
     """
     gap_items = list(gaps_input.items())
-    av_ids = [veh for veh in queue_input if veh.startswith("rav")]
+    av_ids = [veh for veh in queue_input if veh.startswith("r_av")]
     for g, (decision, info) in enumerate(best_plan):
         gap_id, gap_info = gap_items[g]
         gap_seconds = gap_info[0]
@@ -459,18 +459,18 @@ if __name__ == "__main__":
     c_ts = 1.0
 
     queue_test = [
-        'rav1', 'rhv1',
-        'rav2', 'rhv2']
+        'r_av1', 'r_hv1',
+        'r_av2', 'r_hv2']
 
     gaps_test = {
-        'mav1': [3.0, 0.0, 2.0],
-        'mav2': [5.0, 5.0, 2.0],
-        'mav3': [5.0, 10.0, 2.0]}
+        'm_av1': [3.0, 0.0, 2.0],
+        'm_av2': [5.0, 5.0, 2.0],
+        'm_av3': [5.0, 10.0, 2.0]}
 
     dic_leader_size = {
-        'mav1': 2,
-        'mav2': 4,
-        'mav3': 3}
+        'm_av1': 2,
+        'm_av2': 4,
+        'm_av3': 3}
 
     released_leader, next_leader, chosen_m_leader, mainline_actions = solve_ramp_schedule(
         c_ts, queue_test, gaps_test, dic_leader_size,

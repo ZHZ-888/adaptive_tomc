@@ -53,6 +53,8 @@ class MergingControlRegular:
 
         self.dic_rplatoon_et = {}  # ramp platoon estimate time// {leader_id : [platoon_type, ts_head, ts_tail, update_time]}
         self.dic_mplatoon_et = {}  # mainline platoon estimate time//
+        # Preserve action-aware arrival predictions until leaders leave the upstream area.
+        self.dic_action_arrival_et = {} # {leader: [platoon_type, ts_head, ts_tail, action_start_ts]}
         self.first_pfz_leader = None
         self.first_pfz_leader_arrival_ts = None
 
@@ -63,18 +65,22 @@ class MergingControlRegular:
         self.new_leader_flag = False
 
         self.speed_level3 = 25
-        self.rf_at_model = joblib.load(
-            os.path.join(project_root, 'saved_models', 'mr_arrival_prediction_model260831_ndarray.pkl'))
+        # self.tail_at_model = joblib.load(
+        #     os.path.join(project_root, 'saved_models',
+        #                  'mr_arrival_prediction_model260831_ndarray.pkl'))
+        self.tail_at_model = joblib.load(
+            os.path.join(project_root, 'saved_models',
+                         'hgbt_arrival_ts_261113.pkl'))
         self.traj_optimiser = GetBVCurve2(
             min_speed=5, max_speed=self.speed_level3,
             arrival_speed_ratio=1.0)
 
-    def update_platoon_et(self, step, ls_leader_up,
+    def update_platoon_et_ori(self, step, ls_leader_up,
                           m=True, interval=60, first_pfz_leader=None):
         '''
         update the estimate arrival time of platoon leader and tail
         calls self._get_features()
-              self.rf_at_model
+              self.tail_at_model
 
         Params:
             m: mainline; else: ramp
@@ -94,8 +100,6 @@ class MergingControlRegular:
         if m:
             pfz_leader_changed = first_pfz_leader != self.first_pfz_leader
             self.first_pfz_leader = first_pfz_leader
-            if first_pfz_leader == 'mav603':
-                pass
             if first_pfz_leader is None:
                 self.first_pfz_leader_arrival_ts = None
             elif pfz_leader_changed or step % interval == 0:
@@ -103,14 +107,10 @@ class MergingControlRegular:
                 self.first_pfz_leader_arrival_ts = (
                     self.estimate_travel_time(leader_info['v'], leader_info['dis'])
                     + round(step / 10 + 0.1, 1))
-        if new_leader_flag:
-            pass
 
         if step % interval == 0 or new_leader_flag:
             c_ts = round(step / 10 + 0.1, 1)
             for leader in ls_leader_up:
-                if leader == 'mav1741':
-                    pass
                 platoon_type = self.data_recorder.dic_leader_ptype.get(leader, "A")
                 if platoon_type is None:
                     continue  # pass
@@ -128,7 +128,7 @@ class MergingControlRegular:
                     sel_features_c = sel_features.copy()
                     self.data_recorder.record_rf_at_features(leader, sel_features, c_ts)
                     sel_features_c[0] = len(sel_features[0])  # organise type 'AH' to length 2
-                    travel_time = self.rf_at_model.predict([sel_features_c])[0]
+                    travel_time = self.tail_at_model.predict([sel_features_c])[0]
                     ts_tail = travel_time + c_ts
                 if m:
                     self.dic_mplatoon_et[leader] = [platoon_type, ts_head, ts_tail, c_ts]
@@ -139,36 +139,82 @@ class MergingControlRegular:
         setattr(self, key, curr_set)
         return (self.dic_mplatoon_et, new_leader_flag) if m else (self.dic_rplatoon_et, new_leader_flag)
 
-    def _fix_platoon_schedule(self, step, dic_et, gap=1):
+    def update_platoon_et(self, step, ls_leader_up,
+                          m=True, interval=60, first_pfz_leader=None):
         '''
-        Enforce temporal consistency of platoon arrivals under congested conditions by
-        correcting unrealistic free-flow predictions
+        update the estimate arrival time of platoon leader and tail
+        calls self._get_features()
+              self.tail_at_model
 
-        Parameters
-        ----------
-        dic_et: {leader_id: [platoon_type, ts_head, ts_tail, update_time]}
-        gap: minimum time gap to maintain between platoons (in seconds)
+        Params:
+            m: mainline; else: ramp
+            ls_leader_up: list of pre-merging (upstream) ramp av leader or mainlane av leader
+            first_pfz_leader: optional PFZ leader; cache its head arrival separately
+            sel_features: [12, 133.98856791309686, 16.66938248537268, 799.97915506861, 1]
+                          platoon_size, dis_to_pv, speed_leader, remain_dis_leader, m/r
+        Return:
+            dic_mplatoon_et ={m_vid, [platoon_type, ts_head, ts_tail, c_ts]}
         '''
-        c_ts = round(step / 10 + 0.1, 1)
-        # Sort by predicted leader arrival time
-        # items = sorted(dic_et.items(), key=lambda x: x[1][1])
-        items = dic_et.items()
+        key = '_prev_ls_m_leader_up' if m else '_prev_ls_r_leader_up'
+        prev_set = getattr(self, key, set())
+        curr_set = set(ls_leader_up)
+        new_leaders = curr_set - prev_set
+        new_leader_flag = len(new_leaders) > 0
+        self.new_leader_flag = new_leader_flag
+        if m:
+            # removes the cache after the leader leaves the upstream area
+            for cached_leader in list(self.dic_action_arrival_et):
+                if cached_leader not in curr_set:
+                    self.dic_action_arrival_et.pop(cached_leader)
 
-        prev_tail = None  # Tail arrival time of the previous valid platoon
-        for key, val in items:
-            head = val[1]
-            tail = val[2]
-            # Skip past or ongoing platoons (do not modify)
-            if tail <= c_ts:
-                prev_tail = tail  # still need to update reference
-                continue
-            # Only apply correction to future platoons
-            if prev_tail is not None and head <= prev_tail:
-                delta = prev_tail - head + gap
-                val[1] = head + delta  # shift head
-                val[2] = tail + delta/2  # shift tail
-            prev_tail = val[2]
-        return dict(items)
+            pfz_leader_changed = first_pfz_leader != self.first_pfz_leader
+            self.first_pfz_leader = first_pfz_leader
+            if first_pfz_leader is None:
+                self.first_pfz_leader_arrival_ts = None
+            elif pfz_leader_changed or step % interval == 0:
+                if first_pfz_leader == 'mbav525':
+                    pass
+                leader_info = self.data_recorder.get_vid_states(first_pfz_leader)
+                self.first_pfz_leader_arrival_ts = (
+                    self.estimate_travel_time(leader_info['v'], leader_info['dis'])
+                    + round(step / 10 + 0.1, 1))
+
+        if step % interval == 0 or new_leader_flag:
+            c_ts = round(step / 10 + 0.1, 1)
+            for leader in ls_leader_up:
+                if m and leader in self.dic_action_arrival_et:
+                    self.dic_mplatoon_et[leader] = (
+                        self.dic_action_arrival_et[leader])
+                    continue
+                platoon_type = self.data_recorder.dic_leader_ptype.get(leader, "A")
+                if platoon_type is None:
+                    continue  # pass
+                leader_info = self.data_recorder.get_vid_states(leader)
+                remain_dis_leader = leader_info['dis'] # remaining dis of this leader
+                speed_leader = leader_info['v'] # speed of this leader
+                # ts_head, the reaching timestamp of leader
+                ts_head = self.estimate_travel_time(speed_leader, remain_dis_leader) + c_ts
+                if platoon_type == 'A':
+                    # updated 241207, consider in platoon_type = 'A'
+                    ts_tail = ts_head
+                else:
+                    if leader == 'mbav525':
+                        pass
+                    yield_dur = 0.0
+                    features = self.get_hgbt_at_features(
+                        leader, yield_dur)
+                    tail_remaining_dur = self.tail_at_model.predict(
+                        np.asarray([features], dtype=float))[0]
+                    ts_tail = c_ts + tail_remaining_dur
+                    ts_tail = max(ts_tail, ts_head)
+                if m:
+                    self.dic_mplatoon_et[leader] = [platoon_type, ts_head, ts_tail, c_ts]
+                    self.dic_mplatoon_et = self._fix_platoon_schedule(step, self.dic_mplatoon_et, gap=1)
+                else:
+                    self.dic_rplatoon_et[leader] = [platoon_type, ts_head, ts_tail, c_ts]
+                    self.dic_rplatoon_et = self._fix_platoon_schedule(step, self.dic_rplatoon_et, gap=1)
+        setattr(self, key, curr_set)
+        return (self.dic_mplatoon_et, new_leader_flag) if m else (self.dic_rplatoon_et, new_leader_flag)
 
     def find_r_leader(self, ls_r_veh_net_asc,
                       ls_r_veh_net_last_asc):
@@ -209,44 +255,6 @@ class MergingControlRegular:
         ls_mr_leader_up = dic_vid_groups['ls_mr_leader_up']  # all leaders before merging section
 
         for leader in ls_mr_leader_up:
-            platoon_type = self.data_recorder.dic_leader_ptype.get(leader)
-            if platoon_type is None:
-                continue
-            if leader not in self.dic_platoon_info:
-                self.dic_platoon_info[leader] = [[platoon_type, None], deque(maxlen=10)]
-            # SPECIAL CASE: type 'A' (vehicle number is 1), no tail vehicle, no platoon length
-            if len(platoon_type) == 1:
-                self.dic_platoon_info[leader][0] = [platoon_type, None]
-                continue
-            tail_id = self._get_tail_id(dic_vid_groups, platoon_type, leader)
-            ori_tail_id = self.dic_platoon_info[leader][0][1]
-            if tail_id != ori_tail_id: # if different, then update
-                self.dic_platoon_info[leader][0] = [platoon_type, tail_id]
-            # self.data_recorder.ls_tail_ids.append(tail_id)
-        self.data_recorder.dic_platoon_info = self.dic_platoon_info
-        return self.dic_platoon_info
-
-    def get_platoon_info_ori(self):
-        """
-        Record platoon_type, tail_id
-        IMPORTANT: recording platoon information
-        240929update: fixed length of platoon info
-        240622update: add tail_id
-
-        :param
-                ls_mr_leader_up: ~ = ls_ms_leader_up_asc + ls_r_leader_up_asc
-                m_dpt_type: scripts lane veh departure schedule; {4: 'AHHHHHHHHH', 31: 'AHHHHHHHHHHH'}
-                r_dpt_type: ramp lane veh departure schedule; {4: 'AHHHHHHHHH', 58: 'AHHHHHHHHHHH'}
-        :return: dic_platoon_info:
-                {'mavh70': [['AHH', 'mhv90'], deque([platoon_length1, platoon_length2], maxlen=10)]}
-        """
-        # get info at this moment
-        dic_vid_groups = self.data_recorder.dic_vid_groups
-        ls_m_leader_net_asc = dic_vid_groups['ls_m_leader_net_asc']
-        ls_r_leader_net_asc = dic_vid_groups['ls_r_leader_net_asc']
-        ls_mr_leader_net_asc = ls_m_leader_net_asc + ls_r_leader_net_asc
-
-        for leader in ls_mr_leader_net_asc:
             platoon_type = self.data_recorder.dic_leader_ptype.get(leader)
             if platoon_type is None:
                 continue
@@ -438,35 +446,6 @@ class MergingControlRegular:
         self.ls_action_leader = list(dict.fromkeys(self.ls_action_leader))
         return (self.dic_leader_action, self.ls_action_leader)
 
-    def _get_action_params_upper_level(self, c_ts, r_leader, m_leader,
-                                       action_leader, gap):
-        # action leader info
-        if r_leader == 'ravh7310':
-            pass
-        action_leader_info = self.data_recorder.get_vid_states(action_leader)
-        dis_action_leader = action_leader_info['dis']
-        if dis_action_leader is None:
-            pass
-        v_action_leader = action_leader_info['v']
-        # get adjusted time
-        if 'r' in action_leader:
-            ts_tail = self.dic_mplatoon_et[m_leader][2]
-        else:
-            ts_tail = self.dic_rplatoon_et[r_leader][2]
-            # 241210updated: if m_leader in ls_action_leader, then should remove m_leader from ls_m_leaders_followup
-            self.ls_m_leaders_followup.remove(m_leader) if m_leader in self.ls_m_leaders_followup else None
-            self.dic_m_leader_followup_action.pop(m_leader, None)
-        ts_head_adj = ts_tail + gap # ts_head_desired
-        # (t1, a1, t3, a3, v_arrival)
-        ls_acc_profile = self.get_action_params(ts_head_adj - c_ts, dis_action_leader, v_action_leader)  # acc strategy
-        if ls_acc_profile and len(ls_acc_profile) > 2: # only take action then update info
-            # update head/tail reaching time information
-            self._update_info(action_leader, ts_head_adj)
-        ls_acc_profile.append(c_ts)  # ls_acc_profile  = [t1, a1, t3, a3, c_ts]
-        self.dic_leader_action[action_leader] = ls_acc_profile
-        self.ls_action_leader.append(action_leader)  # list of vid need to action
-        return ls_acc_profile
-
     def get_m_leader_followup_action(self, step, gap=2):
         """
         when r_leader taking action, m_leader after cor m_leader may needs to take action to create space
@@ -627,6 +606,125 @@ class MergingControlRegular:
             travel_time = t_uni+t_acc
         return travel_time
 
+    def get_rf_at_features(self, leader):
+        """Return the five features used by the arrival-time model."""
+        features = list(self._get_features2(leader))
+        indices = [3, 2, 4, 0, 7]
+        selected_features = [features[index] for index in indices]
+        return selected_features
+
+    def get_hgbt_at_features(self, leader, yield_dur):
+        """Build the five features used by the HGBT tail arrival time model."""
+        raw_features = list(self._get_features2(leader))
+
+        platoon_type = raw_features[3]
+        leader_to_pv_dis = raw_features[2]
+        leader_speed = raw_features[4]
+        leader_left_dis = raw_features[0]
+
+        features = [
+            len(platoon_type),
+            leader_to_pv_dis,
+            leader_speed,
+            leader_left_dis,
+            yield_dur,
+        ]
+
+        if len(features) != self.tail_at_model.n_features_in_:
+            raise ValueError(
+                f"Expected {self.tail_at_model.n_features_in_} features, "
+                f"but received {len(features)}.")
+
+        return features
+
+    def update_action_aware_arrival(
+            self, leader, c_ts, yield_dur, desired_head_dur):
+        """Update head and tail arrival times after a DP yielding action."""
+        platoon_type = self.data_recorder.dic_leader_ptype.get(leader)
+
+        if platoon_type is None:
+            return
+
+        ts_head = c_ts + desired_head_dur
+
+        if platoon_type == "A":
+            ts_tail = ts_head
+        else:
+            features = self.get_hgbt_at_features(
+                leader, yield_dur)
+
+            tail_remaining_dur = self.tail_at_model.predict(
+                np.asarray([features], dtype=float))[0]
+
+            ts_tail = c_ts + tail_remaining_dur
+            ts_tail = max(ts_tail, ts_head)
+
+        arrival_info = [platoon_type, ts_head, ts_tail, c_ts]
+        self.dic_action_arrival_et[leader] = arrival_info
+        self.dic_mplatoon_et[leader] = arrival_info
+
+    def _get_action_params_upper_level(self, c_ts, r_leader, m_leader,
+                                       action_leader, gap):
+        # action leader info
+        if r_leader == 'ravh7310':
+            pass
+        action_leader_info = self.data_recorder.get_vid_states(action_leader)
+        dis_action_leader = action_leader_info['dis']
+        if dis_action_leader is None:
+            pass
+        v_action_leader = action_leader_info['v']
+        # get adjusted time
+        if 'r' in action_leader:
+            ts_tail = self.dic_mplatoon_et[m_leader][2]
+        else:
+            ts_tail = self.dic_rplatoon_et[r_leader][2]
+            # 241210updated: if m_leader in ls_action_leader, then should remove m_leader from ls_m_leaders_followup
+            self.ls_m_leaders_followup.remove(m_leader) if m_leader in self.ls_m_leaders_followup else None
+            self.dic_m_leader_followup_action.pop(m_leader, None)
+        ts_head_adj = ts_tail + gap # ts_head_desired
+        # (t1, a1, t3, a3, v_arrival)
+        ls_acc_profile = self.get_action_params(ts_head_adj - c_ts, dis_action_leader, v_action_leader)  # acc strategy
+        if ls_acc_profile and len(ls_acc_profile) > 2: # only take action then update info
+            # update head/tail reaching time information
+            self._update_info(action_leader, ts_head_adj)
+        ls_acc_profile.append(c_ts)  # ls_acc_profile  = [t1, a1, t3, a3, c_ts]
+        self.dic_leader_action[action_leader] = ls_acc_profile
+        self.ls_action_leader.append(action_leader)  # list of vid need to action
+        return ls_acc_profile
+
+    def _fix_platoon_schedule(self, step, dic_et, gap=1):
+        '''
+        Enforce temporal consistency of platoon arrivals under congested conditions by
+        correcting unrealistic free-flow predictions
+
+        Parameters
+        ----------
+        dic_et: {leader_id: [platoon_type, ts_head, ts_tail, update_time]}
+        gap: minimum time gap to maintain between platoons (in seconds)
+        '''
+        c_ts = round(step / 10 + 0.1, 1)
+        # Sort by predicted leader arrival time
+        # items = sorted(dic_et.items(), key=lambda x: x[1][1])
+        items = dic_et.items()
+
+        prev_tail = None  # Tail arrival time of the previous valid platoon
+        for key, val in items:
+            head = val[1]
+            tail = val[2]
+            # Skip past or ongoing platoons (do not modify)
+            if tail <= c_ts:
+                prev_tail = tail  # still need to update reference
+                continue
+            # Only apply correction to future platoons
+            if prev_tail is not None and head <= prev_tail:
+                delta = prev_tail - head + gap
+                val[1] = head + delta  # shift head
+                val[2] = max(tail, val[1])
+                # val[2] = tail + delta  # shift tail
+                # val[2] = tail + delta / 2  # shift tail
+            prev_tail = val[2]
+        return dict(items)
+
     def _get_tail_id(self, dic_vid_groups, platoon_type, leader_id):
         '''
         get platoon tail id
@@ -728,13 +826,6 @@ class MergingControlRegular:
             pass
         return (remain_dis_leader, remaining_dis_tail, leader_to_pv_dis,
                 platoon_type, speed_leader, speed_tail, tail_id, m)
-
-    def get_rf_at_features(self, leader):
-        """Return the five features used by the arrival-time model."""
-        features = list(self._get_features2(leader))
-        indices = [3, 2, 4, 0, 7]
-        selected_features = [features[index] for index in indices]
-        return selected_features
 
     def _update_info(self, vid, ts_head_adj):
         """

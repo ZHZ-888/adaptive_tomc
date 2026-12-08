@@ -5,11 +5,11 @@
 
 <routes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/routes_file.xsd">
 <!-- Routes -->
-    <route id="route_m" edges="inflow_highway ws center"/>
-    <route id="route_r" edges="inflow_merge inflow_merge2 ws center"/>
+    <route id="route_m" edges="inflow_highway ms center"/>
+    <route id="route_r" edges="inflow_merge inflow_merge2 ms center"/>
 
     <!-- VTypes -->
-    <vType id="av" vClass='custom1' minGap="1.50" maxSpeed="27.78" color="red" carFollowModel="IDM" tau="0.5"/>
+    <vType id="av" vClass='custom1' minGap="2.00" maxSpeed="27.78" color="red" carFollowModel="IDM" tau="1.0"/>
 
     <vType id="hv_agg" vClass='passenger' minGap="2.00" maxSpeed="27.78" color="white" carFollowModel="Krauss" accel="3.2" decel="5.0" sigma="0.3" startupDelay="0.4" tau="0.6"/>
     <vType id="hv_mean" vClass='passenger' minGap="2.50" maxSpeed="27.78" color="white" carFollowModel="Krauss" accel="2.6" decel="4.5" sigma="0.5" startupDelay="0.8" tau="1"/>
