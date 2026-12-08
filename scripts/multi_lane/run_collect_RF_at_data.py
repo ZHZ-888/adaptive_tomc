@@ -98,7 +98,7 @@ def loop(traci, st, data_recorder,
             pass
         traci.simulationStep()  # start simulation
         # vehicle generation without Heterogeneous
-        veh_gen.veh_gen_homo(step, m1_dpt_type, 'm', 'route_m', 27.5, '0')
+        veh_gen.veh_gen_homo(step, m1_dpt_type, 'm', 'route_m', 27.5, '0', hv_type='hv_mean')
 
         # control
         formation_controller.step(st, step, lc)

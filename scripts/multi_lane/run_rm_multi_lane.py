@@ -24,22 +24,17 @@ def rm_main(av_p, r_fr, m_fr, seed,
     # Project root directory
     ROOT = Path(__file__).resolve().parents[2]
     # SUMO SETTING
-    sumo_config_path = (
-            ROOT
+    sumo_config_path = (ROOT
             / "road_network"
             / "multi_lane_motorway"
             / "real"
-            / "cfg_multi_lane_merge_rm.sumocfg"
-    )
+            / "cfg_multi_lane_merge_common.sumocfg")
     # Simulation step length
     sim_step = 0.1
     # Determine the SUMO binary based on whether GUI is needed
     sumo_bin = 'sumo-gui' if gui else 'sumo'
     # Construct the SUMO command and options
-    traj_dir = Path(os.environ.get(
-                    "TRAJ_DIR",
-                    ROOT / "data" / "multi_lane" / "algo"
-                    ))  # default 'data/mpgc'
+    traj_dir = Path(os.environ.get("TRAJ_DIR", ROOT / "data" / "rm_xml_files"))
     file_name = f"trj_rm_{r_fr}_{av_p}_{seed}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xml"
     xml_path = os.path.join(traj_dir, file_name)
 
@@ -127,15 +122,14 @@ def loop(traci, st, veh_gen,
             prc.print_message(f'************current_time, step:{c_ts, step}************')
 
         # mainlane vehicle generation
-        veh_gen.veh_gen_hetero(step, m1_dpt_type, 'm', 'route_m', 27.5, '1')  # 30m/s => 110km/h
-        veh_gen.veh_gen_hetero(step, m0_dpt_type, 'm', 'route_m', 27.5, '0')  # 25m/s => 90km/h; ori 29.5
-        # ramp vehicle generation
-        veh_gen.veh_gen_hetero(step, r_dpt_type, 'r', 'route_r', 10, '0')
+        veh_gen.veh_gen_homo(step, m0_dpt_type, 'm', 'route_m', 27.5, '0', hv_type='hv_mean')
+        veh_gen.veh_gen_homo(step, m1_dpt_type, 'm', 'route_m', 27.5, '1', hv_type='hv_mean')
+        veh_gen.veh_gen_homo(step, r_dpt_type, 'r', 'route_r', 10, '0', hv_type='hv_mean')
 
         traffic_calibrator.update()
 
         # performance indicator
-        dic_vehinfo = data_recorder.record_vehinfo()
+        dic_vehinfo = data_recorder.record_multi_lane_info()
         ls_veh_id = dic_vehinfo['ls_vehid']
         step_speed = data_recorder.get_average_speed(step, ls_veh_id)
         # 1. speed_record
@@ -146,12 +140,12 @@ def loop(traci, st, veh_gen,
             warmup_time=hpc_utils.DEFAULT_WARMUP_TIME)  # throughput
 
         # occupancy_sum += rm_algo.get_current_density("center_0")
-        occupancy_sum += rm_algo.get_detector_occupancy("rm_occ_detector")
+        occupancy_sum += rm_algo.get_detector_occupancy("ms_exit")
         occupancy_samples += 1
 
         if c_ts % 60 == 0: # 90
             des_center = occupancy_sum / occupancy_samples
-            des_ramp = rm_algo.get_current_density("inflow_merge_0")
+            des_ramp = rm_algo.get_current_density(data_recorder.ramp_stop_lane)
 
             c_release_rate = rm_algo.alinea_control(des_center)
             # prc.print_message(f'c_release_rate: {c_release_rate}')

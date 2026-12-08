@@ -178,7 +178,7 @@ class PlatoonBasic:
         Returns
         -------
         tuple
-            Ramp vehicle role tags and current ramp leader IDs (region: inflow_merge).
+            Ramp vehicle role tags and current ramp leader IDs on the ramp approach.
         """
         if self.ls_ramp_lastStep != ls_r_veh_up_asc:
             old_ramp_tags = self.dic_ramp_tags.copy()

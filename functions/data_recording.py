@@ -15,13 +15,31 @@ class DataRecording:
         self.ls_vehid_last_step = [] # vehid of last step
         self.ls_m_leader_his_asc = []
         self.ls_r_leader_his_asc = []
-        # default information
-        try:
-            self.length_ramp = self.traci.lane.getLength('inflow_merge_0')
+        lane_ids = set(self.traci.lane.getIDList())
+        downstream_lane = 'inflow_merge2_0'
+        if 'rp1_0' in lane_ids:
+            self.ramp_stop_edge = 'rp1'
+            downstream_lane = 'rp2_0'
+        elif 'inflow_merge_0' in lane_ids:
+            self.ramp_stop_edge = 'inflow_merge'
+        else:
+            self.ramp_stop_edge = 'ramp'
+        self.ramp_stop_lane = f'{self.ramp_stop_edge}_0'
+        self.length_ramp = self.traci.lane.getLength(self.ramp_stop_lane)
+        if 'inflow_highway_0' in lane_ids:
             self.length_ih = self.traci.lane.getLength('inflow_highway_0')
-        except:
-            self.length_ramp = self.traci.lane.getLength('ramp_0')
+        else:
             self.length_ih = self.traci.lane.getLength('upstream_0')
+
+        self.ramp_distance_after_lane = {}
+        signal_lane = ':ramp_signal_0_0'
+        if downstream_lane in lane_ids and signal_lane in lane_ids:
+            downstream_length = self.traci.lane.getLength(downstream_lane)
+            junction_length = self.traci.lane.getLength(signal_lane)
+            upstream_offset = junction_length + downstream_length
+            self.ramp_distance_after_lane = {
+                self.ramp_stop_lane: upstream_offset, signal_lane: downstream_length, downstream_lane: 0.0}
+            self.length_ramp += upstream_offset
 
         self.dic_vid_groups = {} # ori: dic_vehinfo
         self.dic_leader_ptype = {} # platoon type => {avhid:"AHH", ...}
@@ -115,16 +133,20 @@ class DataRecording:
         ls_r_veh_net = self._sort_by_departure_ts(ls_r_veh_net, reverse=True)
         ls_r_veh_net_asc = self._sort_by_departure_ts(ls_r_veh_net)
 
-        # head RV before merging
-        tup_r_veh_up = self.traci.edge.getLastStepVehicleIDs('inflow_merge')  # ramp vehicle current
-        ls_r_veh_up = list(tup_r_veh_up)  # ramp veh before merging
-        # Ramp vehicles ordered from downstream to upstream.
-        ls_r_veh_up_asc = self._sort_by_pos(tup_r_veh_up)
+        # Keep stop candidates on the upstream segment and track the full ramp separately.
+        ls_r_veh_up = list(self.traci.edge.getLastStepVehicleIDs(self.ramp_stop_edge))
+        ls_r_veh_before_signal = self._sort_by_pos(ls_r_veh_up)
+        if self.ramp_distance_after_lane:
+            ramp_vehicle_ids = [
+                vid for vid in ls_vehid if self.dic_lane[vid] in self.ramp_distance_after_lane]
+            ls_r_veh_up_asc = sorted(ramp_vehicle_ids, key=self.dic_dis.__getitem__)
+        else:
+            ls_r_veh_up_asc = ls_r_veh_before_signal
         # list of rav leader (head) before merging
         ls_r_leader_up_asc = [vid for vid in self.ls_r_leader_his_asc
                               if vid in ls_r_veh_up_asc]
         # list of av before merging
-        ls_r_av_up_asc = [vid for vid in ls_r_veh_up_asc if 'av' in vid]
+        ls_r_av_up_asc = [vid for vid in ls_r_veh_before_signal if 'av' in vid]
 
         # leader before merging (mainline and ramp)
         ls_mr_leader_up = ls_ms_leader_up_asc + ls_r_leader_up_asc  # ls_mr_leader_up
@@ -256,7 +278,7 @@ class DataRecording:
         self.dic_vid_groups['ls_r_av_up_asc'] = ls_r_av_up_asc
         self.dic_vid_groups['ls_r_leader_net_asc'] = ls_r_leader_net_asc
         self.dic_vid_groups['ls_r_leader_up_asc'] = ls_r_leader_up_asc
-        self.dic_vid_groups['ls_r_veh_up'] = ls_r_veh_up  # ramp veh before merging
+        self.dic_vid_groups['ls_r_veh_up'] = ls_r_veh_up  # upstream ramp segment
         self.dic_vid_groups['ls_r_veh_net'] = ls_r_veh_net
         self.dic_vid_groups['ls_r_veh_net_asc'] = ls_r_veh_net_asc
         self.dic_vid_groups['ls_r_veh_net_last_asc'] = ls_r_veh_net_last_asc
@@ -406,7 +428,7 @@ class DataRecording:
     def get_vid_states(self, vid):
         """
         get speed, lane, position, distance of this ID
-        dis: distance to the end of lane
+        dis: distance to the end of the ramp approach, or to the end of the current lane elsewhere
         pos: distance to the start of lane
         """
         dic_vid_states = {'v': None, 'lane': None, 'pos': None, 'dis': None}
@@ -529,7 +551,7 @@ class DataRecording:
         self.dic_speed.clear()
         self.dic_lane.clear()
         self.dic_pos.clear()
-        self.dic_dis.clear() # distance to end of lane
+        self.dic_dis.clear()
         self.dic_max_speed.clear() # max_speed of this vid
         self.ls_lane0_veh.clear()
         self.ls_lane1_veh.clear()
@@ -551,7 +573,7 @@ class DataRecording:
             self.dic_speed[vid] = self.traci.vehicle.getSpeed(vid)
             self.dic_lane[vid] = lane_id
             self.dic_pos[vid] = pos
-            self.dic_dis[vid] = lane_length - pos
+            self.dic_dis[vid] = lane_length - pos + self.ramp_distance_after_lane.get(lane_id, 0.0)
 
             # Build lane-specific lists (Phase 1 optimization)
             if 'inflow_highway_0' in lane_id:

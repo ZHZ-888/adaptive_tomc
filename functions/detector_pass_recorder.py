@@ -9,7 +9,13 @@ class DetectorPassRecorder:
     def __init__(self, traci, data_recorder):
         self.traci = traci
         self.data_recorder = data_recorder
-        self.detector_ids = ['pfz_entry', 'mcz_entry', 'ramp_entry']
+        detector_ids = self.traci.inductionloop.getIDList()
+        if 'rp_entry' in detector_ids:
+            self.ramp_entry_detector_id = 'rp_entry'
+        else:
+            self.ramp_entry_detector_id = 'ramp_entry'
+        self.data_recorder.ramp_entry_detector_id = self.ramp_entry_detector_id
+        self.detector_ids = ['pfz_entry', 'mcz_entry', self.ramp_entry_detector_id]
 
         # Vehicle passing time at the detector.
         # Format: {veh_id: pass_time}
@@ -60,7 +66,7 @@ class DetectorPassRecorder:
                 # Record the first detector passing time only.
                 if veh_id not in self.dic_pass_time[detector_id]:
                     self.dic_pass_time[detector_id][veh_id] = c_ts
-                    if detector_id == 'ramp_entry':
+                    if detector_id == self.ramp_entry_detector_id:
                         continue
                     self.new_pass_vid[detector_id] = veh_id
                     break

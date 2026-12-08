@@ -155,9 +155,12 @@ class MergingControlJam:
             ls_r_leader_fixed // ['ravh70']
         '''
         ls_r_leader_up_asc = self.dic_vid_groups["ls_r_leader_up_asc"]  # ['ravh70', 'ravh200', 'ravh440']
+        upstream_vehicle_ids = set(self.dic_vid_groups["ls_r_veh_up"])
         ls_r_leader_pre_stop = []
 
         for vid in ls_r_leader_up_asc:
+            if vid not in upstream_vehicle_ids:
+                continue
             pos = self.data_recorder.dic_pos[vid] # pos: distance to the start of lane
             if pos < self.stop_pos:
                 ls_r_leader_pre_stop.append(vid)
@@ -192,7 +195,8 @@ class MergingControlJam:
                 and first_r_leader_proper not in self.first_stop_recorded):
             # stop the first ramp_proper leader and make sure it's not in skip list
             try:
-                self.traci.vehicle.setStop(first_r_leader_proper, 'inflow_merge', self.stop_pos, laneIndex=0)  # duration
+                self.traci.vehicle.setStop(
+                    first_r_leader_proper, self.data_recorder.ramp_stop_edge, self.stop_pos, laneIndex=0)
                 self.first_stop_recorded.append(first_r_leader_proper)
                 self.r_leader_stop = first_r_leader_proper # ravh_stop => r_leader_stop
             except:
@@ -225,7 +229,7 @@ class MergingControlJam:
                 if newest_stop_r_leader in self.traci.vehicle.getIDList() else None  # velocity_newest_stop_r_leader
 
             # pos < 210;
-            if (speed == 0 and pos < self.stop_pos+5 and lane_id == 'inflow_merge_0'
+            if (speed == 0 and pos < self.stop_pos+5 and lane_id == self.data_recorder.ramp_stop_lane
                     and newest_stop_r_leader in dic_platoon_info): # new added 250615
                 self.resume_state = False
                 self.stop_state = True

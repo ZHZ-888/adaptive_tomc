@@ -36,7 +36,7 @@ def mpgc_main(av_p, r_fr, m_fr, seed, loss_rate=0,
         / "road_network"
         / "multi_lane_motorway"
         / "real"
-        / "cfg_multi_lane_merge.sumocfg")
+        / "cfg_multi_lane_merge_common.sumocfg")
     # Simulation step length
     sim_step = 0.1
     sumo_home = "/home/zzha/opt/sumo-1.19.0-src"
@@ -102,6 +102,7 @@ def mpgc_main(av_p, r_fr, m_fr, seed, loss_rate=0,
     print("SUMO binary:", sumo_bin)
 
     try:
+        traci.trafficlight.setProgram("center", "off") # turn off traffic light
         # VEHICLE GENERATOR
         # scripts road veh depature schedule (lane0 and lane1)
         max_attempts = 7
@@ -200,7 +201,12 @@ def loop(traci, st, data_recorder,
         veh_gen.veh_gen_homo(step, m1_dpt_type, 'm', 'route_m', 27.5, '1', hv_type='hv_mean')
         veh_gen.veh_gen_homo(step, r_dpt_type, 'r', 'route_r', 10, '0', hv_type='hv_mean')
 
-        # traffic_calibrator.update()
+        # veh generation with homo/idm
+        # veh_gen.veh_gen_homo(step, m0_dpt_type, 'm', 'route_m', 27.5, '0')  # 25m/s => 90km/h; ori 29.5
+        # veh_gen.veh_gen_homo(step, m1_dpt_type, 'm', 'route_m', 27.5, '1')
+        # veh_gen.veh_gen_homo(step, r_dpt_type, 'r', 'route_r', 10, '0')
+
+        traffic_calibrator.update()
         with measure_cycle(
                 comp_logger,
                 step=step,
@@ -377,7 +383,7 @@ if __name__ == '__main__':
     (dic_follower_state, his_dic_platoon_size, dic_id_features,
      tp, speed_log, queue_log, output_file_path,
      se_result, ce_result, ts_first_jam, ts_first_back_to_regular) = mpgc_main(
-        av_p = 0.2, # 0.1
+        av_p = 0.1, # 0.1
         r_fr = 800, # 1300
         m_fr = 1500, # 1500
         seed = 21, # 2

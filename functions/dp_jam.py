@@ -53,7 +53,7 @@ class DPJam:
         self.last_m_leader = None
 
         self.cooldown_dur = 15 # 30
-        self.buffer = 1.0 # platoon-to-platoon time buffer, 1.5 s
+        self.buffer = 1.5 # platoon-to-platoon time buffer, 1.5 s
         self.stop_pos = 120
         # With 118 m from the entrance loop to the stop line, 5 m vehicles, and 3 m gaps,
         # floor((118 + 3) / (5 + 3)) gives 15 vehicles, including the stopped lead AV.
@@ -186,8 +186,8 @@ class DPJam:
                 and first_rav_befStop not in self.first_stop_recorded):
             # stop the first ramp_proper leader and make sure it's not in skip list
             try:
-                self.traci.vehicle.setStop(first_rav_befStop, 'inflow_merge',
-                                           self.stop_pos, laneIndex=0)  # duration
+                self.traci.vehicle.setStop(
+                    first_rav_befStop, self.data_recorder.ramp_stop_edge, self.stop_pos, laneIndex=0)
                 self.first_stop_recorded.append(first_rav_befStop)
                 self.r_leader_stop = first_rav_befStop # ravh_stop => r_leader_stop
             except:
@@ -220,8 +220,8 @@ class DPJam:
                 and next_leader not in self.first_stop_recorded):
             # stop nl from DP and make sure it's not in the skip list
             try:
-                self.traci.vehicle.setStop(next_leader, 'inflow_merge',
-                                           self.stop_pos, laneIndex=0)  # duration
+                self.traci.vehicle.setStop(
+                    next_leader, self.data_recorder.ramp_stop_edge, self.stop_pos, laneIndex=0)
                 self.traci.vehicle.setColor(next_leader, (255, 255, 0, 255)) # set yellow for nl
                 self.first_stop_recorded.append(next_leader)
                 self.r_leader_stop = next_leader # ravh_stop => r_leader_stop
@@ -257,7 +257,7 @@ class DPJam:
         is_stopped = (
                 speed == 0
                 and pos < self.stop_pos + 5
-                and lane_id == 'inflow_merge_0')
+                and lane_id == self.data_recorder.ramp_stop_lane)
 
         self.stop_state = is_stopped
         self.resume_state = not is_stopped
@@ -549,7 +549,7 @@ class DPJam:
 
             # 3.2 between platoons
             for i, leader in enumerate(ls_m_leader_up_asc):
-                if leader == 'mav1741':
+                if leader == 'm_av4270':
                     pass
                 if leader == first_m_leader and first_m_leader == first_veh:
                     # This gap has already calculated in 3.1
@@ -1126,7 +1126,8 @@ class DPJam:
     def _get_open_ramp_batch_count(self, leader):
         """Estimate batch size from the leader's entry onward, including the leader."""
         records = getattr(self.data_recorder, 'dic_detector_pass_time', {})
-        ramp_entries = records.get('ramp_entry', {})
+        detector_id = getattr(self.data_recorder, 'ramp_entry_detector_id', 'ramp_entry')
+        ramp_entries = records.get(detector_id, {})
         if leader not in ramp_entries:
             return None
 

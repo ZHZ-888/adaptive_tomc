@@ -27,7 +27,7 @@ def fifo_main(av_p, r_fr, m_fr, seed,
         / "road_network"
         / "multi_lane_motorway"
         / "real"
-        / "cfg_multi_lane_merge.sumocfg"
+        / "cfg_multi_lane_merge_common.sumocfg"
     )
     # Simulation step length
     sim_step = 0.1
@@ -73,6 +73,7 @@ def fifo_main(av_p, r_fr, m_fr, seed,
         import libsumo as traci
         traci.start(sumo_cmd + sumo_options)
     try:
+        traci.trafficlight.setProgram("center", "off")
         # VEHICLE GENERATOR
         # scripts road veh depature schedule (lane0 and lane1)
         av_p0, av_p1 = av_p, av_p
@@ -114,14 +115,13 @@ def loop(traci, st, vgvg, data_recorder,
             prc.print_message(f'************current_time, step:{c_ts, step}************')
 
         # mainlane vehicle generation
-        vgvg.veh_gen_hetero(step, m1_dpt_type, 'm', 'route_m', 27.5, '1')  # 30m/s => 110km/h
-        vgvg.veh_gen_hetero(step, m0_dpt_type, 'm', 'route_m', 27.5, '0')  # 25m/s => 90km/h; ori 29.5
-        # ramp vehicle generation
-        vgvg.veh_gen_hetero(step, r_dpt_type, 'r', 'route_r', 10, '0')
+        vgvg.veh_gen_homo(step, m0_dpt_type, 'm', 'route_m', 27.5, '0', hv_type='hv_mean')
+        vgvg.veh_gen_homo(step, m1_dpt_type, 'm', 'route_m', 27.5, '1', hv_type='hv_mean')
+        vgvg.veh_gen_homo(step, r_dpt_type, 'r', 'route_r', 10, '0', hv_type='hv_mean')
 
         traffic_calibrator.update()
         # performance indicator
-        dic_vehinfo = data_recorder.record_vehinfo()
+        dic_vehinfo = data_recorder.record_multi_lane_info()
         ls_veh_id = dic_vehinfo['ls_vehid']
 
         step_speed = data_recorder.get_average_speed(step, ls_veh_id)

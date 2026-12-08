@@ -224,7 +224,7 @@ class MergingControlRegular:
         Parameters
         ----------
         tup_bmrv : TYPE
-            vehs on the ramp road (inflow_merge) at current moment.
+            Vehicles on the ramp at the current time.
         Returns
         -------
         r_havid : new emerge rav id
@@ -575,10 +575,10 @@ class MergingControlRegular:
         '''
         call self._flashing_base()
         merging control action;
-        flashing only on inflow_highway_0 and ramp (inflow_merge_0)
+        Flash only on the mainline control lane and the upstream ramp lane.
         '''
         mainlane = 'inflow_highway_0'
-        ramp = 'inflow_merge_0'
+        ramp = self.data_recorder.ramp_stop_lane
         for vid in ls_id:
             # the order of list is important, if vid already not on-spot blow sentence will throw error
             if vid.startswith('r'):
@@ -851,7 +851,7 @@ class MergingControlRegular:
         dic_vid_groups = self.data_recorder.dic_vid_groups
         ls_vehid = dic_vid_groups['ls_vehid']
         ls_m_veh_up_asc = dic_vid_groups['ls_m_veh_up_asc']  # m_leader list before merging
-        ls_r_veh_up = dic_vid_groups['ls_r_veh_up']
+        ls_r_veh_up = dic_vid_groups['ls_r_veh_up_asc']
         # scripts veh list before merging
         keys_to_remove = []
         for r_leader, m_leader in self.dic_rm_leader_map.items():
